@@ -1,0 +1,26 @@
+# Byte-compiled files
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+
+# Runtime binaries & archives (Downloaded dynamically)
+sms_manager_data/platform-tools/
+sms_manager_data/*.zip
+*.exe
+*.dll
+
+# User SMS Data & Backups (Privacy Guard)
+sms_manager_data/backups/
+sms_manager_data/config.json
+*.csv
+!sample_data/*.csv
+
+# Logs & Temp files
+*.log
+.temp/
+
+# Virtual Environments
+.venv/
+venv/
+ENV/

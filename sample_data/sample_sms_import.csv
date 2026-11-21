@@ -1,0 +1,5 @@
+address,body,date_readable,date_raw,type_str,type_num,read,id,sender_type,category
++919876543210,"Your verification OTP is 492019. Valid for 5 minutes.",2026-09-24 10:00:00,1790234400000,Inbox,1,1,1,Mobile Numbers,OTP
+HDFCBK,"A/C 1234 debited by Rs. 1500.00 on 24-Sep-26. Avail Bal: Rs 25000.",2026-09-24 10:15:00,1790235300000,Inbox,1,1,2,Shortcodes / Alpha,Transaction
++919812345678,"Hey, let us review the project milestones today.",2026-09-24 11:00:00,1790238000000,Sent,2,1,3,Mobile Numbers,General
+1409283741,"Special loan offer with pre-approved credit. Call now.",2026-09-24 11:30:00,1790239800000,Inbox,1,1,4,Landline / Telemarketing,Transaction
