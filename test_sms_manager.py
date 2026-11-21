@@ -22,7 +22,9 @@ class TestAdbManagerLogic(unittest.TestCase):
 
         AdbManager.DATA_DIR = os.path.join(self.test_dir, "data")
         AdbManager.BACKUP_DIR = os.path.join(AdbManager.DATA_DIR, "backups")
-        AdbManager.PLATFORM_TOOLS_DIR = os.path.join(AdbManager.DATA_DIR, "platform-tools")
+        AdbManager.PLATFORM_TOOLS_DIR = os.path.join(
+            AdbManager.DATA_DIR, "platform-tools"
+        )
         AdbManager.CONFIG_FILE = os.path.join(AdbManager.DATA_DIR, "config.json")
 
     def tearDown(self) -> None:
@@ -34,40 +36,85 @@ class TestAdbManagerLogic(unittest.TestCase):
 
     def test_determine_sender_type(self) -> None:
         # Saved contact
-        self.assertEqual(AdbManager.determine_sender_type("9876543210", is_saved=True), "Saved Contacts")
+        self.assertEqual(
+            AdbManager.determine_sender_type("9876543210", is_saved=True),
+            "Saved Contacts",
+        )
 
         # Unknown / Empty
-        self.assertEqual(AdbManager.determine_sender_type("", is_saved=False), "Unknown")
-        self.assertEqual(AdbManager.determine_sender_type("null", is_saved=False), "Unknown")
-        self.assertEqual(AdbManager.determine_sender_type("Unknown", is_saved=False), "Unknown")
+        self.assertEqual(
+            AdbManager.determine_sender_type("", is_saved=False), "Unknown"
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("null", is_saved=False), "Unknown"
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("Unknown", is_saved=False), "Unknown"
+        )
 
         # Shortcodes / Alphanumeric headers
-        self.assertEqual(AdbManager.determine_sender_type("AX-HDFCBK", is_saved=False), "Shortcodes / Alpha")
-        self.assertEqual(AdbManager.determine_sender_type("VM-GOVTIN", is_saved=False), "Shortcodes / Alpha")
+        self.assertEqual(
+            AdbManager.determine_sender_type("AX-HDFCBK", is_saved=False),
+            "Shortcodes / Alpha",
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("VM-GOVTIN", is_saved=False),
+            "Shortcodes / Alpha",
+        )
 
         # 140 Telemarketing numbers
-        self.assertEqual(AdbManager.determine_sender_type("1409283741", is_saved=False), "Landline / Telemarketing")
+        self.assertEqual(
+            AdbManager.determine_sender_type("1409283741", is_saved=False),
+            "Landline / Telemarketing",
+        )
 
         # Mobile Numbers (Indian 10-digit formats)
-        self.assertEqual(AdbManager.determine_sender_type("+919876543210", is_saved=False), "Mobile Numbers")
-        self.assertEqual(AdbManager.determine_sender_type("09876543210", is_saved=False), "Mobile Numbers")
-        self.assertEqual(AdbManager.determine_sender_type("9876543210", is_saved=False), "Mobile Numbers")
-        self.assertEqual(AdbManager.determine_sender_type("8123456789", is_saved=False), "Mobile Numbers")
-        self.assertEqual(AdbManager.determine_sender_type("7000000000", is_saved=False), "Mobile Numbers")
-        self.assertEqual(AdbManager.determine_sender_type("6999999999", is_saved=False), "Mobile Numbers")
+        self.assertEqual(
+            AdbManager.determine_sender_type("+919876543210", is_saved=False),
+            "Mobile Numbers",
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("09876543210", is_saved=False),
+            "Mobile Numbers",
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("9876543210", is_saved=False),
+            "Mobile Numbers",
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("8123456789", is_saved=False),
+            "Mobile Numbers",
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("7000000000", is_saved=False),
+            "Mobile Numbers",
+        )
+        self.assertEqual(
+            AdbManager.determine_sender_type("6999999999", is_saved=False),
+            "Mobile Numbers",
+        )
 
         # Non-mobile standard landline
-        self.assertEqual(AdbManager.determine_sender_type("02228374921", is_saved=False), "Landline / Telemarketing")
+        self.assertEqual(
+            AdbManager.determine_sender_type("02228374921", is_saved=False),
+            "Landline / Telemarketing",
+        )
 
     def test_normalize_phone(self) -> None:
-        self.assertEqual(AdbManager.normalize_phone("+91 (987) 654-3210"), "+919876543210")
+        self.assertEqual(
+            AdbManager.normalize_phone("+91 (987) 654-3210"), "+919876543210"
+        )
         self.assertEqual(AdbManager.normalize_phone("987-654-3210"), "9876543210")
-        self.assertEqual(AdbManager.normalize_phone("   +1 800 555 0199  "), "+18005550199")
+        self.assertEqual(
+            AdbManager.normalize_phone("   +1 800 555 0199  "), "+18005550199"
+        )
 
     def test_categorize_body(self) -> None:
         # OTP category
         self.assertEqual(
-            AdbManager.categorize_body("Your verification OTP is 492019. Valid for 5 minutes."),
+            AdbManager.categorize_body(
+                "Your verification OTP is 492019. Valid for 5 minutes."
+            ),
             "OTP",
         )
         self.assertEqual(
@@ -77,15 +124,21 @@ class TestAdbManagerLogic(unittest.TestCase):
 
         # Transaction category
         self.assertEqual(
-            AdbManager.categorize_body("A/C 1234 debited by Rs. 1500.00 on 24-Sep-26. Avail Bal: Rs 25000."),
+            AdbManager.categorize_body(
+                "A/C 1234 debited by Rs. 1500.00 on 24-Sep-26. Avail Bal: Rs 25000."
+            ),
             "Transaction",
         )
         self.assertEqual(
-            AdbManager.categorize_body("Your EMI payment of INR 4,999 is received successfully."),
+            AdbManager.categorize_body(
+                "Your EMI payment of INR 4,999 is received successfully."
+            ),
             "Transaction",
         )
         self.assertEqual(
-            AdbManager.categorize_body("Rs. 500 credited to your wallet via UPI transaction."),
+            AdbManager.categorize_body(
+                "Rs. 500 credited to your wallet via UPI transaction."
+            ),
             "Transaction",
         )
 
