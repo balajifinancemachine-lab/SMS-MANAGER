@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 # Import AdbManager directly
-from sms_manager import AdbManager
+from sms_manager import AdbManager, SMSManagerApp
 
 
 class TestAdbManagerLogic(unittest.TestCase):
@@ -225,6 +225,85 @@ class TestAdbManagerLogic(unittest.TestCase):
             self.assertEqual(reader[0]["address"], "+919876543210")
             self.assertEqual(reader[0]["body"], "Your OTP is 123456")
             self.assertEqual(reader[1]["category"], "Transaction")
+
+
+class TestSMSManagerPyQt6GUI(unittest.TestCase):
+    def test_window_instantiation_and_filtering(self) -> None:
+        from unittest.mock import patch
+        from PyQt6.QtWidgets import QApplication
+
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        os.environ["SKIP_ELEVATION"] = "1"
+        app = QApplication.instance() or QApplication([])
+
+        test_dir = tempfile.mkdtemp()
+        orig_data_dir = AdbManager.DATA_DIR
+        orig_backup_dir = AdbManager.BACKUP_DIR
+        orig_platform_dir = AdbManager.PLATFORM_TOOLS_DIR
+        orig_config_file = AdbManager.CONFIG_FILE
+        try:
+            AdbManager.DATA_DIR = os.path.join(test_dir, "data")
+            AdbManager.BACKUP_DIR = os.path.join(AdbManager.DATA_DIR, "backups")
+            AdbManager.PLATFORM_TOOLS_DIR = os.path.join(AdbManager.DATA_DIR, "platform-tools")
+            AdbManager.CONFIG_FILE = os.path.join(AdbManager.DATA_DIR, "config.json")
+
+            with (
+                patch.object(AdbManager, "ensure_adb", return_value=(True, "Mock ADB Ready")),
+                patch.object(AdbManager, "get_devices", return_value=[]),
+            ):
+                win = SMSManagerApp()
+                app.processEvents()
+                for t in list(win._active_threads):
+                    t.wait(3000)
+                app.processEvents()
+
+                self.assertEqual(win.tree.columnCount(), 7)
+                win.messages = [
+                    {
+                        "id": "1",
+                        "address": "+919876543210",
+                        "display_address": "Alice (+919876543210)",
+                        "sender_type": "Saved Contacts",
+                        "date_readable": "2026-09-24 10:00:00",
+                        "date_raw": "1790234400000",
+                        "type_str": "Inbox",
+                        "type_num": "1",
+                        "read": "1",
+                        "category": "OTP",
+                        "body": "Your OTP is 123456",
+                        "line_count": 1,
+                    },
+                    {
+                        "id": "2",
+                        "address": "HDFCBK",
+                        "display_address": "HDFCBK",
+                        "sender_type": "Shortcodes / Alpha",
+                        "date_readable": "2026-09-24 11:00:00",
+                        "date_raw": "1790238000000",
+                        "type_str": "Sent",
+                        "type_num": "2",
+                        "read": "1",
+                        "category": "Transaction",
+                        "body": "Rs 500 debited\nThank you",
+                        "line_count": 2,
+                    },
+                ]
+                win.apply_filters()
+                self.assertEqual(win.tree.rowCount(), 2)
+
+                win.category_menu.setCurrentText("OTP")
+                self.assertEqual(win.tree.rowCount(), 1)
+
+                win.reset_filters()
+                self.assertEqual(win.tree.rowCount(), 2)
+
+                win.close()
+        finally:
+            AdbManager.DATA_DIR = orig_data_dir
+            AdbManager.BACKUP_DIR = orig_backup_dir
+            AdbManager.PLATFORM_TOOLS_DIR = orig_platform_dir
+            AdbManager.CONFIG_FILE = orig_config_file
+            shutil.rmtree(test_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
