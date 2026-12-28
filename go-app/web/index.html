@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ADB SMS Manager Pro</title>
+<style>
+  :root{ --bg:#f1f5f9; --panel:#fff; --panel2:#f8fafc; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --accent:#ea580c; --shadow:0 10px 30px rgba(15,23,42,.08); }
+  [data-theme="dark"]{ --bg:#0c0a09; --panel:#1c1917; --panel2:#292524; --text:#fafaf9; --muted:#a8a29e; --border:#292524; --accent:#f97316; --shadow:0 14px 36px rgba(0,0,0,.5); }
+  *{ box-sizing:border-box; } body{ margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap{ max-width:1180px; margin:0 auto; padding:24px; }
+  .top{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px; }
+  .logo{ width:42px; height:42px; border-radius:12px; background:linear-gradient(135deg,#ea580c,#eab308); color:#fff; font-weight:800; display:grid; place-items:center; }
+  .card{ background:var(--panel); border:1px solid var(--border); border-radius:16px; padding:18px; box-shadow:var(--shadow); margin-bottom:16px; }
+  .btn{ border:1px solid var(--border); background:var(--panel2); color:var(--text); padding:9px 14px; border-radius:10px; font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .btn.primary{ background:var(--accent); color:#fff; border:none; }
+  select,input{ padding:9px 12px; border-radius:10px; border:1px solid var(--border); background:var(--panel2); color:var(--text); font-size:13px; }
+  pre{ background:var(--panel2); border:1px solid var(--border); border-radius:12px; padding:12px; font-size:12px; max-height:420px; overflow:auto; white-space:pre-wrap; }
+  .row{ display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .sub{ font-size:12px; color:var(--muted); }
+  .toast{ position:fixed; top:18px; right:18px; background:var(--panel); border:1px solid var(--accent); padding:10px 16px; border-radius:12px; box-shadow:var(--shadow); display:none; font-weight:600; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="row" style="gap:12px"><div class="logo">SM</div><div><b style="font-size:19px">ADB SMS Manager Pro</b><div class="sub">Go Native &bull; Android SMS Extraction</div></div></div>
+    <div class="row">
+      <a class="btn" href="/api/source.zip">Download Source (.zip)</a>
+      <button class="btn" onclick="extractSrc()">Extract Codebase</button>
+      <button class="btn" onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">Theme</button>
+      <button class="btn" onclick="fetch('/api/shutdown',{method:'POST'}).then(()=>window.close())">Quit</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <select id="dev" style="min-width:200px"></select>
+        <select id="box"><option value="inbox">Inbox</option><option value="sent">Sent</option><option value="draft">Drafts</option><option value="outbox">Outbox</option><option value="failed">Failed</option></select>
+        <button class="btn primary" onclick="loadSMS()">Read SMS Box</button>
+        <button class="btn" onclick="refresh()">Refresh ADB</button>
+      </div>
+      <div class="sub" id="srcInfo"></div>
+    </div>
+  </div>
+  <div class="card">
+    <b>Messages Output</b>
+    <pre id="out">Connect a device and click Read SMS Box.</pre>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._t); t._t=setTimeout(()=>t.style.display='none',2800); }
+async function refresh(){
+  const j = await (await fetch('/api/devices')).json();
+  const list = j.devices || [];
+  document.getElementById('dev').innerHTML = list.map(s=>`<option value="${s}">${s}</option>`).join('') || '<option value="">No ADB device</option>';
+}
+async function loadSMS(){
+  const serial = document.getElementById('dev').value;
+  const box = document.getElementById('box').value;
+  document.getElementById('out').textContent = 'Reading ' + box + '...';
+  const j = await (await fetch(`/api/sms?serial=${encodeURIComponent(serial)}&box=${box}`)).json();
+  document.getElementById('out').textContent = j.raw || '(empty)';
+}
+async function extractSrc(){ const j=await (await fetch('/api/extract-source',{method:'POST'})).json(); toast(j.ok?('Extracted to '+j.path):j.error); }
+(async()=>{ const info=await (await fetch('/api/info')).json(); document.getElementById('srcInfo').textContent=`Embedded source: ${info.source_size_kb} KB`; refresh(); })();
+</script>
+</body>
+</html>

@@ -24,3 +24,6 @@ sms_manager_data/config.json
 .venv/
 venv/
 ENV/
+# Go packaging artifacts
+go-app/source.zip
+extracted_source/
