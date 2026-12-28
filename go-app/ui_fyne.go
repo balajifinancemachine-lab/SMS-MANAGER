@@ -1,12 +1,15 @@
 package main
 
 import (
-	"fmt"
-	"os"
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
@@ -15,15 +18,29 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
+func smsGet(u string) string {
+	c := http.Client{Timeout: 8 * time.Second}
+	r, err := c.Get(u)
+	if err != nil {
+		return "Error: " + err.Error()
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	var buf bytes.Buffer
+	if json.Indent(&buf, b, "", "  ") == nil {
+		return buf.String()
+	}
+	return string(b)
+}
+
 func runAppFyneGUI(apiURL string) {
-	a := app.NewWithID("com.jmd." + strings.ToLower(strings.ReplaceAll(appTitle, " ", "")))
+	a := app.NewWithID("com.jmd.smsmanager")
 	isDark := true
 	a.Settings().SetTheme(theme.DarkTheme())
-
 	w := a.NewWindow(appTitle + " — Native Go (Fyne)")
-	w.Resize(fyne.NewSize(1080, 700))
+	w.Resize(fyne.NewSize(1080, 720))
 
-	statusLbl := widget.NewLabel("Ready | " + apiURL)
+	status := widget.NewLabel("Ready")
 	themeBtn := widget.NewButton("Light Theme", nil)
 	themeBtn.OnTapped = func() {
 		isDark = !isDark
@@ -37,61 +54,58 @@ func runAppFyneGUI(apiURL string) {
 	}
 	header := container.NewBorder(nil, nil,
 		widget.NewLabelWithStyle(appTitle, fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		container.NewHBox(statusLbl, themeBtn),
+		container.NewHBox(status, themeBtn),
 	)
 
-	fileView := widget.NewMultiLineEntry()
-	fileView.Disable()
-	refreshFiles := func() {
-		ents, err := os.ReadDir(appDir)
+	devOut := widget.NewMultiLineEntry()
+	devOut.Disable()
+	loadDevs := func() { devOut.SetText(smsGet(apiURL + "/api/devices")); status.SetText("Devices refreshed") }
+	loadDevs()
+	devTab := container.NewBorder(container.NewHBox(widget.NewButton("Refresh ADB Devices", loadDevs)), nil, nil, nil, devOut)
+
+	phone := widget.NewEntry()
+	phone.SetPlaceHolder("919876543210")
+	msg := widget.NewMultiLineEntry()
+	msg.SetPlaceHolder("SMS message body...")
+	out := widget.NewLabel("")
+	sendBtn := widget.NewButton("Send SMS", func() {
+		body, _ := json.Marshal(map[string]string{"phone": strings.TrimSpace(phone.Text), "message": msg.Text})
+		resp, err := http.Post(apiURL+"/api/sms", "application/json", bytes.NewReader(body))
 		if err != nil {
-			fileView.SetText("Error: " + err.Error())
+			out.SetText("Error: " + err.Error())
 			return
 		}
-		var sb strings.Builder
-		sb.WriteString("Directory: " + appDir + "\n\n")
-		for _, e := range ents {
-			kind := "FILE"
-			if e.IsDir() {
-				kind = "DIR "
-			}
-			info, _ := e.Info()
-			var sz int64
-			if info != nil {
-				sz = info.Size()
-			}
-			sb.WriteString(fmt.Sprintf("[%s]  %-36s  %10d bytes\n", kind, e.Name(), sz))
-		}
-		fileView.SetText(sb.String())
-	}
-	refreshFiles()
-
-	openFolderBtn := widget.NewButton("Open Folder", func() {
-		cmd := exec.Command("explorer.exe", appDir)
-		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
-		_ = cmd.Start()
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		out.SetText(string(b))
+		status.SetText("SMS request sent")
 	})
-	extractBtn := widget.NewButton("Extract Source", func() {
-		dest := filepath.Join(appDir, "extracted_source")
-		if err := extractSource(dest); err != nil {
-			statusLbl.SetText("Extract error: " + err.Error())
-		} else {
-			statusLbl.SetText("Extracted to " + dest)
-			refreshFiles()
-		}
-	})
-	extractBtn.Importance = widget.HighImportance
+	sendBtn.Importance = widget.HighImportance
+	sendTab := container.NewVBox(widget.NewForm(widget.NewFormItem("Phone", phone), widget.NewFormItem("Message", msg)), sendBtn, out)
 
-	toolbar := container.NewHBox(
-		widget.NewButton("Refresh Files", refreshFiles),
-		openFolderBtn,
-		extractBtn,
+	infoView := widget.NewMultiLineEntry()
+	infoView.Disable()
+	infoView.SetText(smsGet(apiURL + "/api/info"))
+	srcTab := container.NewBorder(
+		container.NewHBox(
+			widget.NewButton("Open Folder", func() { cmd := exec.Command("explorer.exe", appDir); cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}; _ = cmd.Start() }),
+			widget.NewButton("Extract Source", func() {
+				if err := extractSource(filepath.Join(appDir, "extracted_source")); err != nil {
+					status.SetText("Error: " + err.Error())
+				} else {
+					status.SetText("Source extracted")
+				}
+			}),
+		),
+		nil, nil, nil, infoView,
 	)
 
-	w.SetContent(container.NewBorder(
-		container.NewVBox(header, widget.NewSeparator(), toolbar),
-		nil, nil, nil,
-		fileView,
-	))
+	tabs := container.NewAppTabs(
+		container.NewTabItem("Devices", devTab),
+		container.NewTabItem("Send SMS", sendTab),
+		container.NewTabItem("Info & Source", srcTab),
+	)
+	tabs.SetTabLocation(container.TabLocationLeading)
+	w.SetContent(container.NewBorder(header, nil, nil, nil, tabs))
 	w.ShowAndRun()
 }
