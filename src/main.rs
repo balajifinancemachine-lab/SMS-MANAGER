@@ -8,9 +8,45 @@ use std::collections::VecDeque;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::thread;
 use theme::{accent_btn, apply_theme, card_frame, header_bar, stat_card, Palette};
+
+struct BusyGuard(Arc<AtomicBool>);
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+#[derive(Default, serde::Deserialize)]
+struct SmsConfig {
+    #[serde(default)]
+    theme: String,
+    #[serde(default)]
+    last_device: String,
+}
+
+fn load_sms_config() -> SmsConfig {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cur = exe.parent();
+        for _ in 0..4 {
+            let Some(d) = cur else { break };
+            let cfg_p = d.join("sms_manager_data").join("config.json");
+            if cfg_p.is_file() {
+                if let Ok(raw) = std::fs::read_to_string(cfg_p) {
+                    if let Ok(c) = serde_json::from_str::<SmsConfig>(&raw) {
+                        return c;
+                    }
+                }
+            }
+            cur = d.parent();
+        }
+    }
+    SmsConfig::default()
+}
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -96,7 +132,9 @@ fn find_adb_bin() -> String {
             }
         }
     }
-    "adb".to_string()
+    which::which("adb")
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "adb".to_string())
 }
 
 fn run_adb(serial: &str, args: &[&str]) -> Result<String, String> {
@@ -125,7 +163,7 @@ struct SmsApp {
     logs: VecDeque<String>,
     status: String,
     sent_count: usize,
-    busy: bool,
+    busy: Arc<AtomicBool>,
     dark: bool,
     tx: Sender<BgMsg>,
     rx: Receiver<BgMsg>,
@@ -133,17 +171,20 @@ struct SmsApp {
 
 impl SmsApp {
     fn new(ctx: &egui::Context) -> Self {
+        let cfg = load_sms_config();
+        let dark = cfg.theme.eq_ignore_ascii_case("dark");
+        apply_theme(ctx, dark);
         let (tx, rx) = mpsc::channel();
         let mut a = Self {
             devices: Vec::new(),
-            selected: String::new(),
+            selected: cfg.last_device,
             phone: String::new(),
             message: String::new(),
             logs: VecDeque::new(),
             status: "Scanning devices...".to_string(),
             sent_count: 0,
-            busy: false,
-            dark: false,
+            busy: Arc::new(AtomicBool::new(false)),
+            dark,
             tx,
             rx,
         };
@@ -158,14 +199,15 @@ impl SmsApp {
         }
     }
     fn refresh(&mut self, ctx: &egui::Context) {
-        if self.busy {
+        if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
-        self.busy = true;
         self.status = "Scanning...".to_string();
         let tx = self.tx.clone();
         let ctx_c = ctx.clone();
+        let busy_flag = Arc::clone(&self.busy);
         thread::spawn(move || {
+            let _guard = BusyGuard(busy_flag);
             let res = run_adb("", &["devices", "-l"]).map(|o| parse_adb_devices(&o));
             let _ = tx.send(BgMsg::Devices(res));
             ctx_c.request_repaint();
@@ -173,7 +215,7 @@ impl SmsApp {
     }
     fn poll(&mut self) {
         while let Ok(msg) = self.rx.try_recv() {
-            self.busy = false;
+            self.busy.store(false, Ordering::SeqCst);
             match msg {
                 BgMsg::Devices(Ok(devs)) => {
                     self.devices = devs;
@@ -223,13 +265,14 @@ impl eframe::App for SmsApp {
         let chars = self.message.chars().count();
         let segs = sms_segments(&self.message);
 
+        let is_busy = self.busy.load(Ordering::SeqCst);
         egui::CentralPanel::default().frame(egui::Frame::new().fill(p.bg).inner_margin(Margin::symmetric(14, 6))).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 stat_card(ui, &p, Color32::from_rgb(224, 242, 254), p.sky, "D", &format!("{}", self.devices.len()), "Online Devices");
                 stat_card(ui, &p, Color32::from_rgb(220, 252, 231), p.emerald, "S", &format!("{}", self.sent_count), "Composed");
                 stat_card(ui, &p, Color32::from_rgb(254, 243, 199), p.amber, "C", &format!("{chars} ({segs} SMS)"), "Length / Segments");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_enabled(!self.busy, egui::Button::new(RichText::new("Refresh Devices").strong().color(Color32::WHITE)).fill(p.sky)).clicked() {
+                    if ui.add_enabled(!is_busy, egui::Button::new(RichText::new("Refresh Devices").strong().color(Color32::WHITE)).fill(p.sky)).clicked() {
                         self.refresh(ctx);
                     }
                 });
@@ -257,7 +300,7 @@ impl eframe::App for SmsApp {
                 ui.add(egui::TextEdit::multiline(&mut self.message).desired_width(f32::INFINITY).desired_rows(5).hint_text("Type your SMS message here..."));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.busy, egui::Button::new(RichText::new("Open SMS Composer on Phone").strong().color(Color32::WHITE)).fill(p.emerald)).clicked() {
+                    if ui.add_enabled(!is_busy, egui::Button::new(RichText::new("Open SMS Composer on Phone").strong().color(Color32::WHITE)).fill(p.emerald)).clicked() {
                         if self.selected.is_empty() {
                             self.status = "No device selected".to_string();
                             self.log("Cannot compose: select an online ADB device first.");
@@ -266,18 +309,19 @@ impl eframe::App for SmsApp {
                             if body.is_empty() {
                                 self.status = "Empty message".to_string();
                                 self.log("Cannot compose: message body is empty.");
-                            } else {
+                            } else if !self.busy.swap(true, Ordering::SeqCst) {
                                 let ser = self.selected.clone();
                                 let cmd_str = format!(
                                     "am start -a android.intent.action.SENDTO -d {} --es sms_body {}",
                                     sh_quote(&format!("sms:{ph}")),
                                     sh_quote(&body)
                                 );
-                                self.busy = true;
                                 self.status = format!("Sending intent to {ser}...");
                                 let tx = self.tx.clone();
                                 let ctx_c = ctx.clone();
+                                let busy_flag = Arc::clone(&self.busy);
                                 thread::spawn(move || {
+                                    let _guard = BusyGuard(busy_flag);
                                     let res = run_adb(&ser, &["shell", &cmd_str]);
                                     let _ = tx.send(BgMsg::Action {
                                         label: ser,
