@@ -61,19 +61,46 @@ fn sms_segments(text: &str) -> usize {
     if text.is_empty() {
         return 0;
     }
-    let is_ucs2 = text.chars().any(|c| !c.is_ascii());
-    let len = text.chars().count();
+    const GSM_BASIC: &str = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+    const GSM_EXT: &str = "^{}\\[~]|€";
+    let mut is_ucs2 = false;
+    let mut septets = 0usize;
+    let mut utf16_units = 0usize;
+    for ch in text.chars() {
+        utf16_units += ch.len_utf16();
+        if GSM_BASIC.contains(ch) {
+            septets += 1;
+        } else if GSM_EXT.contains(ch) {
+            septets += 2;
+        } else {
+            is_ucs2 = true;
+        }
+    }
     if is_ucs2 {
-        if len <= 70 { 1 } else { (len + 66) / 67 }
-    } else if len <= 160 {
+        if utf16_units <= 70 { 1 } else { (utf16_units + 66) / 67 }
+    } else if septets <= 160 {
         1
     } else {
-        (len + 152) / 153
+        (septets + 152) / 153
     }
 }
 
+fn find_adb_bin() -> String {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for rel in ["adb.exe", r"platform-tools\adb.exe", r"tools\scrcpy\adb.exe"] {
+                let cand = dir.join(rel);
+                if cand.is_file() {
+                    return cand.to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
+    "adb".to_string()
+}
+
 fn run_adb(serial: &str, args: &[&str]) -> Result<String, String> {
-    let mut cmd = Command::new("adb");
+    let mut cmd = Command::new(find_adb_bin());
     if !serial.trim().is_empty() {
         cmd.args(["-s", serial.trim()]);
     }
